@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -85,20 +86,10 @@ func TestConfigMissingIdleFolder(t *testing.T) {
 		Folders: map[string]([]string){"Junk": []string{"SPAM"}, "INBOX": []string{"INBOX"}},
 	})
 
-	got := len(fc.folderOrderIdleLast)
-	if got != 2 {
-		t.Fatalf("len(FolderOrderIdleLast) = %d; want 2", got)
-	}
-
-	folders := make(map[string]struct{})
-	for _, f := range fc.folderOrderIdleLast {
-		folders[f] = struct{}{}
-	}
-	if _, ok := folders["INBOX"]; !ok {
-		t.Fatalf("FolderOrderIdleLast does not contain %s", "INBOX")
-	}
-	if _, ok := folders["Junk"]; !ok {
-		t.Fatalf("FolderOrderIdleLast does not contain %s", "Junk")
+	got := fc.folderOrderIdleLast
+	expected := []string{"Junk", "INBOX"}
+	if !slices.Equal(expected, got) {
+		t.Fatalf("folderOrderIdleLast = %v; want %v", got, expected)
 	}
 }
 
@@ -108,29 +99,10 @@ func TestConfigExplicitIdleFolder(t *testing.T) {
 		IdleFolder: "CustomFolder",
 	})
 
-	{
-		got := len(fc.folderOrderIdleLast)
-		if got != 3 {
-			t.Fatalf("len(FolderOrderIdleLast) = %d; want 3", got)
-		}
-	}
-
-	folders := make(map[string]struct{})
-	for _, f := range fc.folderOrderIdleLast {
-		folders[f] = struct{}{}
-	}
-	if _, ok := folders["INBOX"]; !ok {
-		t.Fatalf("FolderOrderIdleLast does not contain %s", "INBOX")
-	}
-	if _, ok := folders["Junk"]; !ok {
-		t.Fatalf("FolderOrderIdleLast does not contain %s", "Junk")
-	}
-
-	{
-		got := fc.folderOrderIdleLast[len(fc.folderOrderIdleLast)-1]
-		if got != "CustomFolder" {
-			t.Fatalf("last FolderOrderIdleLast = %s; want CustomFolder", got)
-		}
+	got := fc.folderOrderIdleLast
+	expected := []string{"Junk", "INBOX", "CustomFolder"}
+	if !slices.Equal(expected, got) {
+		t.Fatalf("folderOrderIdleLast = %v; want %v", got, expected)
 	}
 }
 
@@ -146,23 +118,13 @@ func TestConfigArchiveDefined(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToArchive)
-		if got != 2 {
-			t.Fatalf("len(FolderToArchive) = %d; want 2", got)
-		}
+	got := fc.folderToArchive
+	expected := map[string]string{
+		"INBOX": "Archive",
+		"Junk":  "ArchiveJunk",
 	}
-	{
-		got := fc.folderToArchive["INBOX"]
-		if got != "Archive" {
-			t.Fatalf("FolderToArchive[INBOX] = %s; want Archive", got)
-		}
-	}
-	{
-		got := fc.folderToArchive["Junk"]
-		if got != "ArchiveJunk" {
-			t.Fatalf("FolderToArchive[Junk] = %s; want ArchiveJunk", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToArchive = %v; want %v", got, expected)
 	}
 }
 
@@ -174,23 +136,13 @@ func TestConfigArchiveDefinedWithDefaultFolders(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToArchive)
-		if got != 2 {
-			t.Fatalf("len(FolderToArchive) = %d; want 2", got)
-		}
+	got := fc.folderToArchive
+	expected := map[string]string{
+		"INBOX": "Archive",
+		"Junk":  "ArchiveJunk",
 	}
-	{
-		got := fc.folderToArchive["INBOX"]
-		if got != "Archive" {
-			t.Fatalf("FolderToArchive[INBOX] = %s; want Archive", got)
-		}
-	}
-	{
-		got := fc.folderToArchive["Junk"]
-		if got != "ArchiveJunk" {
-			t.Fatalf("FolderToArchive[Junk] = %s; want ArchiveJunk", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToArchive = %v; want %v", got, expected)
 	}
 }
 
@@ -205,17 +157,12 @@ func TestConfigArchivePartial(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToArchive)
-		if got != 1 {
-			t.Fatalf("len(FolderToArchive) = %d; want 1", got)
-		}
+	got := fc.folderToArchive
+	expected := map[string]string{
+		"INBOX": "Archive",
 	}
-	{
-		got := fc.folderToArchive["INBOX"]
-		if got != "Archive" {
-			t.Fatalf("FolderToArchive[INBOX] = %s; want Archive", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToArchive = %v; want %v", got, expected)
 	}
 }
 
@@ -231,23 +178,13 @@ func TestConfigArchivePartialWithFallback(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToArchive)
-		if got != 2 {
-			t.Fatalf("len(FolderToArchive) = %d; want 2", got)
-		}
+	got := fc.folderToArchive
+	expected := map[string]string{
+		"INBOX": "Archive",
+		"Junk":  "ArchiveJunk",
 	}
-	{
-		got := fc.folderToArchive["INBOX"]
-		if got != "Archive" {
-			t.Fatalf("FolderToArchive[INBOX] = %s; want Archive", got)
-		}
-	}
-	{
-		got := fc.folderToArchive["Junk"]
-		if got != "ArchiveJunk" {
-			t.Fatalf("FolderToArchive[Junk] = %s; want ArchiveJunk", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToArchive = %v; want %v", got, expected)
 	}
 }
 
@@ -262,23 +199,13 @@ func TestConfigArchiveOnlyFallback(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToArchive)
-		if got != 2 {
-			t.Fatalf("len(FolderToArchive) = %d; want 2", got)
-		}
+	got := fc.folderToArchive
+	expected := map[string]string{
+		"INBOX": "Archive",
+		"Junk":  "Archive",
 	}
-	{
-		got := fc.folderToArchive["INBOX"]
-		if got != "Archive" {
-			t.Fatalf("FolderToArchive[INBOX] = %s; want Archive", got)
-		}
-	}
-	{
-		got := fc.folderToArchive["Junk"]
-		if got != "Archive" {
-			t.Fatalf("FolderToArchive[Junk] = %s; want Archive", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToArchive = %v; want %v", got, expected)
 	}
 }
 
@@ -294,23 +221,13 @@ func TestConfigFailedDefined(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToFailed)
-		if got != 2 {
-			t.Fatalf("len(FolderToFailed) = %d; want 2", got)
-		}
+	got := fc.folderToFailed
+	expected := map[string]string{
+		"INBOX": "Failed",
+		"Junk":  "FailedJunk",
 	}
-	{
-		got := fc.folderToFailed["INBOX"]
-		if got != "Failed" {
-			t.Fatalf("FolderToFailed[INBOX] = %s; want Failed", got)
-		}
-	}
-	{
-		got := fc.folderToFailed["Junk"]
-		if got != "FailedJunk" {
-			t.Fatalf("FolderToFailed[Junk] = %s; want FailedJunk", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToFailed = %v; want %v", got, expected)
 	}
 }
 
@@ -325,17 +242,12 @@ func TestConfigFailedPartial(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToFailed)
-		if got != 1 {
-			t.Fatalf("len(FolderToFailed) = %d; want 1", got)
-		}
+	got := fc.folderToFailed
+	expected := map[string]string{
+		"INBOX": "Failed",
 	}
-	{
-		got := fc.folderToFailed["INBOX"]
-		if got != "Failed" {
-			t.Fatalf("FolderToFailed[INBOX] = %s; want Failed", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToFailed = %v; want %v", got, expected)
 	}
 }
 
@@ -351,23 +263,13 @@ func TestConfigFailedPartialWithFallback(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToFailed)
-		if got != 2 {
-			t.Fatalf("len(FolderToFailed) = %d; want 2", got)
-		}
+	got := fc.folderToFailed
+	expected := map[string]string{
+		"INBOX": "Failed",
+		"Junk":  "FailedJunk",
 	}
-	{
-		got := fc.folderToFailed["INBOX"]
-		if got != "Failed" {
-			t.Fatalf("FolderToFailed[INBOX] = %s; want Failed", got)
-		}
-	}
-	{
-		got := fc.folderToFailed["Junk"]
-		if got != "FailedJunk" {
-			t.Fatalf("FolderToFailed[Junk] = %s; want FailedJunk", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToFailed = %v; want %v", got, expected)
 	}
 }
 
@@ -384,29 +286,14 @@ func TestConfigNeverMarkSpam(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToNeverMarkSpam)
-		if got != 3 {
-			t.Fatalf("len(FolderToNeverMarkSpam) = %d; want 3", got)
-		}
+	got := fc.folderToNeverMarkSpam
+	expected := map[string]bool{
+		"INBOX":        true,
+		"Junk":         false,
+		"CustomFolder": false,
 	}
-	{
-		got := fc.folderToNeverMarkSpam["INBOX"]
-		if !got {
-			t.Fatalf("FolderToNeverMarkSpam[INBOX] = %v; want true", got)
-		}
-	}
-	{
-		got := fc.folderToNeverMarkSpam["CustomFolder"]
-		if got {
-			t.Fatalf("FolderToNeverMarkSpam[CustomFolder] = %v; want false", got)
-		}
-	}
-	{
-		got := fc.folderToNeverMarkSpam["Junk"]
-		if got {
-			t.Fatalf("FolderToNeverMarkSpam[Junk] = %v; want false", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToNeverMarkSpam = %v; want %v", got, expected)
 	}
 }
 
@@ -415,7 +302,7 @@ func TestConfigNeverMarkSpamDefault(t *testing.T) {
 
 	got := fc.folderToNeverMarkSpam["Junk"]
 	if !got {
-		t.Fatalf("FolderToNeverMarkSpam[Junk] = %v; want true", got)
+		t.Fatalf("folderToNeverMarkSpam[Junk] = %v; want true", got)
 	}
 }
 
@@ -432,29 +319,14 @@ func TestConfigProcessForCalendar(t *testing.T) {
 		},
 	})
 
-	{
-		got := len(fc.folderToProcessForCalendar)
-		if got != 3 {
-			t.Fatalf("len(FolderToProcessForCalendar) = %d; want 3", got)
-		}
+	got := fc.folderToProcessForCalendar
+	expected := map[string]bool{
+		"INBOX":        true,
+		"Junk":         false,
+		"CustomFolder": true,
 	}
-	{
-		got := fc.folderToProcessForCalendar["INBOX"]
-		if !got {
-			t.Fatalf("FolderToProcessForCalendar[INBOX] = %v; want true", got)
-		}
-	}
-	{
-		got := fc.folderToProcessForCalendar["CustomFolder"]
-		if !got {
-			t.Fatalf("FolderToProcessForCalendar[CustomFolder] = %v; want true", got)
-		}
-	}
-	{
-		got := fc.folderToProcessForCalendar["Junk"]
-		if got {
-			t.Fatalf("FolderToProcessForCalendar[Junk] = %v; want false", got)
-		}
+	if !maps.Equal(expected, got) {
+		t.Fatalf("folderToProcessForCalendar = %v; want %v", got, expected)
 	}
 }
 
@@ -494,15 +366,10 @@ func TestDefaultForward(t *testing.T) {
 		}
 	}
 	{
-		got := len(msg.Labels)
-		if got != 1 {
-			t.Fatalf("len(msg.labels) = %d; want 1", got)
-		}
-	}
-	{
-		got := msg.Labels[0]
-		if got != "INBOX" {
-			t.Fatalf("msg.labels[0] = %s; want INBOX", got)
+		got := msg.Labels
+		expected := []string{"INBOX"}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("len(msg.Labels) = %v; want %v", got, expected)
 		}
 	}
 }
@@ -533,20 +400,10 @@ func TestForwardWithLabels(t *testing.T) {
 
 	msg := inbox.Messages[0]
 	{
-		got := len(msg.Labels)
-		if got != 2 {
-			t.Fatalf("len(msg.labels) = %d; want 2", got)
-		}
-	}
-	{
-		got := make(map[string](struct{}))
-		for _, label := range msg.Labels {
-			got[label] = struct{}{}
-		}
-		for _, want := range []string{"Label1", "Label2"} {
-			if _, ok := got[want]; !ok {
-				t.Fatalf("msg.labels does not contain %s", want)
-			}
+		got := slices.Sorted(slices.Values(msg.Labels))
+		expected := []string{"Label1", "Label2"}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("msg.Labels = %v; want %v", got, expected)
 		}
 	}
 }
@@ -570,36 +427,15 @@ func TestForwardMultipleFolders(t *testing.T) {
 		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
-	{
-		got := len(inbox.Messages)
-		if got != 2 {
-			t.Fatalf("len(inbox.messages) = %d; want 2", got)
-		}
+	got := make([]string, 0)
+	for _, msg := range inbox.Messages {
+		got = append(got, msg.Labels...)
 	}
+	slices.Sort(got)
 
-	{
-		labels := make(map[string](struct{}))
-		for _, msg := range inbox.Messages {
-			got := len(msg.Labels)
-			if got != 1 {
-				t.Fatalf("len(msg.messages) = %d; want 1", got)
-			}
-
-			labels[msg.Labels[0]] = struct{}{}
-		}
-
-		{
-			got := len(labels)
-			if got != 2 {
-				t.Fatalf("len(labels) = %d; want 2", got)
-			}
-
-			for _, want := range []string{"INBOX", "CustomLabel"} {
-				if _, ok := labels[want]; !ok {
-					t.Fatalf("labels does not contain %s", want)
-				}
-			}
-		}
+	expected := []string{"CustomLabel", "INBOX"}
+	if !slices.Equal(expected, got) {
+		t.Fatalf("imported labels = %v; want %v", got, expected)
 	}
 }
 
@@ -626,7 +462,7 @@ func TestForwardSetsNeverMarkSpam(t *testing.T) {
 	{
 		got := len(inbox.Messages)
 		if got != 1 {
-			t.Fatalf("len(inbox.messages) = %d; want 1", got)
+			t.Fatalf("len(inbox.Messages) = %d; want 1", got)
 		}
 	}
 
@@ -661,7 +497,7 @@ func TestForwardSetsProcessForCalendar(t *testing.T) {
 	{
 		got := len(inbox.Messages)
 		if got != 1 {
-			t.Fatalf("len(inbox.messages) = %d; want 1", got)
+			t.Fatalf("len(inbox.Messages) = %d; want 1", got)
 		}
 	}
 
@@ -701,21 +537,17 @@ func TestForwardImapCommands(t *testing.T) {
 			}
 		}
 
-		mailboxes := make(map[string]struct{})
-		for _, cmd := range selects {
-			mailboxes[cmd.Mailbox] = struct{}{}
-		}
-
 		{
-			got := len(mailboxes)
-			if got != 2 {
-				t.Fatalf("len(mailboxes) = %d; want 2", got)
+			got := make([]string, 0)
+			for _, cmd := range selects {
+				got = append(got, cmd.Mailbox)
 			}
-		}
+			slices.Sort(got)
+			got = slices.Compact(got)
 
-		for _, want := range []string{"Junk", "INBOX"} {
-			if _, ok := mailboxes[want]; !ok {
-				t.Fatalf("mailboxes does not contain %s", want)
+			expected := []string{"INBOX", "Junk"}
+			if !slices.Equal(expected, got) {
+				t.Fatalf("selected mailboxes = %v; want %v", got, expected)
 			}
 		}
 	}
@@ -779,17 +611,9 @@ func TestForwardImapCommands(t *testing.T) {
 				t.Fatalf("store.NumSet = %s; want 1", got)
 			}
 		}
-		{
-			deleteFlag := false
-			for _, flag := range store.Flags.Flags {
-				if flag == imap.FlagDeleted {
-					deleteFlag = true
-				}
-			}
 
-			if !deleteFlag {
-				t.Fatalf("IMAP STORE missing the /Deleted flag")
-			}
+		if !slices.Contains(store.Flags.Flags, imap.FlagDeleted) {
+			t.Fatalf("IMAP STORE missing the /Deleted flag")
 		}
 
 		if store.Flags.Op == imap.StoreFlagsDel {
