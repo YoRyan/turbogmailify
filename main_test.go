@@ -52,14 +52,12 @@ func TestConfigFromDefault(t *testing.T) {
 			t.Fatalf("len(FolderToLabels) = %d; want 2", got)
 		}
 	}
-
 	{
 		got := len(fc.folderToArchive)
 		if got != 0 {
 			t.Fatalf("len(FolderToArchive) = %d; want 0", got)
 		}
 	}
-
 	{
 		got := fc.folderToLabels["INBOX"]
 		expected := []string{"INBOX"}
@@ -67,7 +65,6 @@ func TestConfigFromDefault(t *testing.T) {
 			t.Fatalf("folderToLabels[INBOX] = %v; want %v", got, expected)
 		}
 	}
-
 	{
 		got := fc.folderToLabels["Junk"]
 		expected := []string{"SPAM"}
@@ -75,7 +72,6 @@ func TestConfigFromDefault(t *testing.T) {
 			t.Fatalf("folderToLabels[Junk] = %v; want %v", got, expected)
 		}
 	}
-
 	{
 		got := fc.folderOrderIdleLast
 		expected := []string{"Junk", "INBOX"}
@@ -722,7 +718,6 @@ func TestForwardArchiveUsesImapMove(t *testing.T) {
 			t.Fatalf("ts.Messages[INBOX] = %v; want %v", got, expected)
 		}
 	}
-
 	{
 		got := ts.Messages["Archive"]
 		expected := []uint32{1}
