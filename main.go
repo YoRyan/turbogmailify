@@ -29,6 +29,7 @@ import (
 const (
 	maxPollTime      = 5 * time.Minute
 	networkRetryTime = maxPollTime
+	numMessagesBatch = 32
 )
 
 func main() {
@@ -236,7 +237,13 @@ func doForwardingForImap(c *configImap, in gmailInbox) {
 			defer s.close()
 
 			for {
-				cooldown, err := s.forwardAndIdle(in)
+				cooldown, err := s.forwardForServer(in)
+				time.Sleep(cooldown)
+				if err != nil {
+					return
+				}
+
+				cooldown, err = s.doIdle()
 				time.Sleep(cooldown)
 				if err != nil {
 					return
@@ -417,58 +424,80 @@ func connectSession(c *configImap, f *forwardConfig, importFailedUids map[string
 }
 
 // Make a new connection to the IMAP server and retrieve and process messages.
-func (s *session) forwardAndIdle(gm gmailInbox) (cooldown time.Duration, err error) {
+func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err error) {
 	// Interrogate each folder and retrieve and process everything inside.
 	// Idle folder is always last so it remains selected when we enter IDLE.
-	fc := s.config
-	for _, folder := range fc.folderOrderIdleLast {
-		labels := fc.folderToLabels[folder]
-
-		// SELECT picks the desired folder and also comes with a message count.
-		inbox, err := s.client.
-			Select(folder, nil).
-			Wait()
-		if err != nil {
-			slog.Error("SELECT error", "err", err)
-			return networkRetryTime, err
-		}
-
-		// Finish all imports as a single step before moving or expunging any
-		// messages. These operations affect the sequence numbers.
-		var (
-			successUids = make([]imap.UID, 0)
-			failUids    = make([]imap.UID, 0)
-		)
-		failFolder, failFolderOk := fc.folderToFailed[folder]
-		for i := range inbox.NumMessages {
-			uid, envelope, err := s.fetchMessage(i + 1)
+	for _, folder := range s.config.folderOrderIdleLast {
+		// Batch transactions so that we do not attempt to forward too many messages in a single operation.
+		for {
+			// SELECT picks the desired folder and also comes with a message count.
+			inbox, err := s.client.
+				Select(folder, nil).
+				Wait()
 			if err != nil {
+				slog.Error("SELECT error", "err", err)
 				return networkRetryTime, err
 			}
 
-			if _, failed := s.importFailedUids[folder][uid]; failed {
-				// Skip anything on the in-memory blacklist.
-				continue
+			if inbox.NumMessages <= 0 {
+				break
 			}
 
-			sum := messageSummary(envelope)
-			slog.Info("Importing message", "account", fc.id, "folder", folder, "size", sum.size, "subject", sum.subject)
+			batch := min(inbox.NumMessages, numMessagesBatch)
+			if cooldown, err := s.forwardOneBatch(gm, folder, batch); err != nil {
+				return cooldown, err
+			}
 
-			if err := gm.DoImport(envelope, fc.folderToNeverMarkSpam[folder], fc.folderToProcessForCalendar[folder], labels...); err != nil {
-				slog.Error("Error importing message", "err", err)
-				if isImportRetryable(err) {
-					// Leave it alone; try again next cycle.
+			remainder := inbox.NumMessages - batch
+			if remainder <= 0 {
+				break
+			}
+		}
+	}
+
+	return
+}
+
+func (s *session) forwardOneBatch(gm gmailInbox, folder string, numMessages uint32) (cooldown time.Duration, err error) {
+	fc := s.config
+	labels := fc.folderToLabels[folder]
+
+	// Finish all imports as a single step before moving or expunging any
+	// messages. These operations affect the sequence numbers.
+	var (
+		successUids = make([]imap.UID, 0)
+		failUids    = make([]imap.UID, 0)
+	)
+	failFolder, failFolderOk := fc.folderToFailed[folder]
+	for i := range numMessages {
+		uid, envelope, err := s.fetchMessage(i + 1)
+		if err != nil {
+			return networkRetryTime, err
+		}
+
+		if _, failed := s.importFailedUids[folder][uid]; failed {
+			// Skip anything on the in-memory blacklist.
+			continue
+		}
+
+		sum := messageSummary(envelope)
+		slog.Info("Importing message", "account", fc.id, "folder", folder, "size", sum.size, "subject", sum.subject)
+
+		if err := gm.DoImport(envelope, fc.folderToNeverMarkSpam[folder], fc.folderToProcessForCalendar[folder], labels...); err != nil {
+			slog.Error("Error importing message", "err", err)
+			if isImportRetryable(err) {
+				// Leave it alone; try again next cycle.
+			} else {
+				failUids = append(failUids, uid)
+
+				var disposition string
+				if failFolderOk {
+					disposition = fmt.Sprintf("The message has been moved to %s, the configured IMAP folder for failed messages.", failFolder)
 				} else {
-					failUids = append(failUids, uid)
-
-					var disposition string
-					if failFolderOk {
-						disposition = fmt.Sprintf("The message has been moved to %s, the configured IMAP folder for failed messages.", failFolder)
-					} else {
-						disposition = "The message will not be uploaded again until the next restart of the service. It is recommended that you designate an IMAP folder to move failed messages into so they will not be retried again. This can be accomplished with the FailedFolders option."
-					}
-					body := executeTemplate(
-						template.Must(template.New("body").Parse(`<table>
+					disposition = "The message will not be uploaded again until the next restart of the service. It is recommended that you designate an IMAP folder to move failed messages into so they will not be retried again. This can be accomplished with the FailedFolders option."
+				}
+				body := executeTemplate(
+					template.Must(template.New("body").Parse(`<table>
 <tr><td>Error:</td><td>{{ .Error }}</td></tr>
 <tr><td>Account:</td><td>{{ .Account }}</td></tr>
 <tr><td>Folder:</td><td>{{ .Folder }}</td></tr>
@@ -477,45 +506,42 @@ func (s *session) forwardAndIdle(gm gmailInbox) (cooldown time.Duration, err err
 <tr><td>Size:</td><td>{{ .Size }}</td></tr>
 </table>
 <p>{{ .Disposition }}</p>`)),
-						map[string]string{
-							"Error":       err.Error(),
-							"Account":     fc.id,
-							"Folder":      folder,
-							"Size":        sum.size,
-							"Disposition": disposition,
+					map[string]string{
+						"Error":       err.Error(),
+						"Account":     fc.id,
+						"Folder":      folder,
+						"Size":        sum.size,
+						"Disposition": disposition,
 							// Make sure to escape these values properly. They come from directly from raw email headers.
-							"Subject":   sum.subject,
-							"MessageID": sum.messageId,
-						})
-					sendHtmlNotification(gm, fmt.Sprintf("Message Import Failure: %s (%s)", fc.id, folder), body)
-				}
-			} else {
-				successUids = append(successUids, uid)
+						"Subject":   sum.subject,
+						"MessageID": sum.messageId,
+					})
+				sendHtmlNotification(gm, fmt.Sprintf("Message Import Failure: %s (%s)", fc.id, folder), body)
 			}
+		} else {
+			successUids = append(successUids, uid)
 		}
+	}
 
+	if len(successUids) > 0 {
 		if dest, ok := fc.folderToArchive[folder]; ok {
 			// Move to the configured archive folder.
-			for _, uid := range successUids {
-				if err := s.moveMessage(uid, dest); err != nil {
-					return networkRetryTime, err
-				}
+			if err := s.moveMessages(successUids, dest); err != nil {
+				return networkRetryTime, err
 			}
 		} else {
 			// Expunge
-			for _, uid := range successUids {
-				if err := s.deleteMessage(uid); err != nil {
-					return networkRetryTime, err
-				}
+			if err := s.deleteMessages(successUids); err != nil {
+				return networkRetryTime, err
 			}
 		}
+	}
 
+	if len(failUids) > 0 {
 		if failFolderOk {
 			// Move to the configured failed folder.
-			for _, uid := range failUids {
-				if err := s.moveMessage(uid, failFolder); err != nil {
-					return networkRetryTime, err
-				}
+			if err := s.moveMessages(failUids, failFolder); err != nil {
+				return networkRetryTime, err
 			}
 		} else {
 			// Add to the in-memory blacklist.
@@ -525,18 +551,6 @@ func (s *session) forwardAndIdle(gm gmailInbox) (cooldown time.Duration, err err
 		}
 	}
 
-	// Go back to sleep until the next mailbox update.
-	{
-		var cooldown time.Duration
-		cooldown, err = s.doIdle()
-		time.Sleep(cooldown)
-	}
-	if err != nil {
-		return
-	}
-
-	// No need for a cooldown of our own. We already blocked on doIdle() and
-	// consumed its cooldown.
 	return
 }
 
@@ -674,9 +688,9 @@ Content-Type: text/html
 
 // Move a message into another mailbox using IMAP MOVE or, if that command is
 // not available, COPY/STORE/EXPUNGE.
-func (s *session) moveMessage(uid imap.UID, mailbox string) error {
+func (s *session) moveMessages(uids []imap.UID, mailbox string) error {
 	if _, err := s.client.
-		Move(imap.UIDSetNum(uid), mailbox).
+		Move(imap.UIDSetNum(uids...), mailbox).
 		Wait(); err != nil {
 
 		slog.Error("MOVE error", "err", err)
@@ -687,9 +701,9 @@ func (s *session) moveMessage(uid imap.UID, mailbox string) error {
 }
 
 // Expunge a message from the inbox by UID.
-func (s *session) deleteMessage(uid imap.UID) error {
+func (s *session) deleteMessages(uids []imap.UID) error {
 	var (
-		setNum     = imap.UIDSetNum(uid)
+		setNum     = imap.UIDSetNum(uids...)
 		addDeleted = &imap.StoreFlags{
 			Op:     imap.StoreFlagsAdd,
 			Silent: true,

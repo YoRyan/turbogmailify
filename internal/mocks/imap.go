@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"slices"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -144,7 +145,16 @@ func (s *TestServer) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, option
 		uid = s.Messages[s.mailbox][seqs[0]-1]
 	}
 
-	msg := w.CreateMessage(1)
+	var seq uint32 = 1
+	for _, uids := range s.Messages {
+		idx := slices.Index(uids, uid)
+		if idx != -1 {
+			seq = uint32(idx) + 1
+			break
+		}
+	}
+
+	msg := w.CreateMessage(seq)
 	msg.WriteUID(imap.UID(uid))
 	defer msg.Close()
 

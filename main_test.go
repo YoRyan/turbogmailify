@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -468,8 +470,8 @@ func TestDefaultForward(t *testing.T) {
 
 	config := &configImap{Address: addr}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	{
@@ -513,8 +515,8 @@ func TestForwardWithLabels(t *testing.T) {
 		},
 	}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	{
@@ -559,8 +561,8 @@ func TestForwardMultipleFolders(t *testing.T) {
 		},
 	}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	{
@@ -612,8 +614,8 @@ func TestForwardSetsNeverMarkSpam(t *testing.T) {
 		},
 	}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	{
@@ -647,8 +649,8 @@ func TestForwardSetsProcessForCalendar(t *testing.T) {
 		},
 	}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	{
@@ -674,8 +676,8 @@ func TestForwardImapCommands(t *testing.T) {
 
 	config := &configImap{Address: addr}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	{
@@ -713,48 +715,15 @@ func TestForwardImapCommands(t *testing.T) {
 		}
 	}
 
-	{
-		idleIdx := -1
-		for i, cmd := range ts.Commands {
-			switch cmd.(type) {
-			case mocks.CommandIdle:
-				idleIdx = i
-			}
+	if !slices.ContainsFunc(ts.Commands, func(cmd any) bool {
+		switch cmd.(type) {
+		case mocks.CommandExpunge:
+			return true
+		default:
+			return false
 		}
-
-		want := len(ts.Commands) - 1
-		if idleIdx != want {
-			t.Fatalf("idleIdx = %d; want %d", idleIdx, want)
-		}
-	}
-
-	{
-		idleIdx := -1
-		for i, cmd := range ts.Commands {
-			switch cmd.(type) {
-			case mocks.CommandIdle:
-				idleIdx = i
-			}
-		}
-
-		want := len(ts.Commands) - 1
-		if idleIdx != want {
-			t.Fatalf("idleIdx = %d; want %d", idleIdx, want)
-		}
-	}
-
-	{
-		foundExpunge := false
-		for _, cmd := range ts.Commands {
-			switch cmd.(type) {
-			case mocks.CommandIdle:
-				foundExpunge = true
-			}
-		}
-
-		if !foundExpunge {
-			t.Fatalf("IMAP EXPUNGE was not called")
-		}
+	}) {
+		t.Fatalf("IMAP EXPUNGE was not called")
 	}
 
 	{
@@ -824,6 +793,52 @@ func TestForwardImapCommands(t *testing.T) {
 	}
 }
 
+func TestForwardBatchesImapCommands(t *testing.T) {
+	uids := make([]uint32, numMessagesBatch*2+1)
+	for i := range uids {
+		uids[i] = uint32(i + 1)
+	}
+	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
+		"INBOX": uids,
+	}, false)
+	defer ts.CloseServer()
+
+	config := &configImap{Address: addr}
+	inbox := &mocks.MockInbox{}
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
+	}
+
+	got := make([]string, 0)
+	for _, cmd := range ts.Commands {
+		switch v := cmd.(type) {
+		case mocks.CommandSelect:
+			if v.Mailbox == "INBOX" {
+				got = append(got, "SELECT")
+			}
+		case mocks.CommandFetch:
+			got = append(got, "FETCH")
+		case mocks.CommandStore:
+			if slices.Contains(v.Flags.Flags, imap.FlagDeleted) {
+				got = append(got, "STORE_"+v.NumSet.String())
+			}
+		}
+	}
+
+	expected := []string{"SELECT"}
+	fetchBatch := slices.Repeat([]string{"FETCH"}, numMessagesBatch)
+	expected = append(expected, fetchBatch...)
+	expected = append(expected, fmt.Sprintf("STORE_%d:%d", 1, numMessagesBatch), "SELECT")
+	expected = append(expected, fetchBatch...)
+	expected = append(expected, fmt.Sprintf("STORE_%d:%d", numMessagesBatch+1, numMessagesBatch*2), "SELECT")
+	expected = append(expected, "FETCH")
+	expected = append(expected, fmt.Sprintf("STORE_%d", numMessagesBatch*2+1))
+
+	if !slices.Equal(got, expected) {
+		t.Fatalf("%v != %v", got, expected)
+	}
+}
+
 func TestForwardArchiveUsesImapMove(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
 		"INBOX": []uint32{1},
@@ -834,8 +849,8 @@ func TestForwardArchiveUsesImapMove(t *testing.T) {
 		"INBOX": "Archive",
 	}}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	moves := make([]mocks.CommandMove, 0)
@@ -878,8 +893,8 @@ func TestForwardArchiveUsesImapCopy(t *testing.T) {
 		"INBOX": "Archive",
 	}}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	copies := make([]mocks.CommandCopy, 0)
@@ -928,8 +943,8 @@ func TestForwardRetriesMessage(t *testing.T) {
 
 	// This should import the message both times.
 	for range 2 {
-		if _, err := session.forwardAndIdle(inbox); err != nil {
-			t.Fatalf("Error executing forwardAndIdle: %v", err)
+		if _, err := session.forwardForServer(inbox); err != nil {
+			t.Fatalf("Error executing forwardForServer: %v", err)
 		}
 	}
 
@@ -984,8 +999,8 @@ func TestForwardMovesFailedMessage(t *testing.T) {
 
 	// This should import the message only once.
 	for range 2 {
-		if _, err := session.forwardAndIdle(inbox); err != nil {
-			t.Fatalf("Error executing forwardAndIdle: %v", err)
+		if _, err := session.forwardForServer(inbox); err != nil {
+			t.Fatalf("Error executing forwardForServer: %v", err)
 		}
 	}
 
@@ -1053,8 +1068,8 @@ func TestForwardSkipsFailedMessage(t *testing.T) {
 
 	// This should import the message only once.
 	for range 2 {
-		if _, err := session.forwardAndIdle(inbox); err != nil {
-			t.Fatalf("Error executing forwardAndIdle: %v", err)
+		if _, err := session.forwardForServer(inbox); err != nil {
+			t.Fatalf("Error executing forwardForServer: %v", err)
 		}
 	}
 
@@ -1110,8 +1125,8 @@ func TestFolderSelectOrderMatchesConfig(t *testing.T) {
 		IdleFolder: "INBOX",
 	}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	mailboxes := make([]string, 0)
@@ -1148,8 +1163,8 @@ func TestIdleFolderSelectIsLast(t *testing.T) {
 		IdleFolder: "INBOX",
 	}
 	inbox := &mocks.MockInbox{}
-	if _, err := createTestSession(config).forwardAndIdle(inbox); err != nil {
-		t.Fatalf("Error executing forwardAndIdle: %v", err)
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
 	mailboxes := make([]string, 0)
