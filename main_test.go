@@ -771,6 +771,124 @@ func TestForwardArchiveUsesImapCopy(t *testing.T) {
 	}
 }
 
+func TestForwardArchivesBatchOneMove(t *testing.T) {
+	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
+		"INBOX": []uint32{1, 2, 3},
+	}, true)
+	defer ts.CloseServer()
+
+	config := &configImap{Address: addr, ArchiveFolders: map[string]string{
+		"INBOX": "Archive",
+	}}
+	inbox := &mocks.MockInbox{}
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
+	}
+
+	moves := make([]mocks.CommandMove, 0)
+	for _, cmd := range ts.Commands {
+		switch v := cmd.(type) {
+		case mocks.CommandMove:
+			moves = append(moves, v)
+		}
+	}
+
+	{
+		got := len(moves)
+		if got != 1 {
+			t.Fatalf("len(moves) = %d; want 1", got)
+		}
+	}
+
+	move := moves[0]
+	{
+		got := move.NumSet.String()
+		if got != "1:3" {
+			t.Fatalf("move.NumSet = %s; want 1:3", got)
+		}
+	}
+	{
+		got := move.Dest
+		if got != "Archive" {
+			t.Fatalf("move.Dest = %s; want Archive", got)
+		}
+	}
+
+	{
+		got := ts.Messages["INBOX"]
+		expected := []uint32{}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[INBOX] = %v; want %v", got, expected)
+		}
+	}
+	{
+		got := slices.Sorted(slices.Values(ts.Messages["Archive"]))
+		expected := []uint32{1, 2, 3}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[Archive] = %v; want %v", got, expected)
+		}
+	}
+}
+
+func TestForwardArchivesBatchOneCopy(t *testing.T) {
+	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
+		"INBOX": []uint32{1, 2, 3},
+	}, false)
+	defer ts.CloseServer()
+
+	config := &configImap{Address: addr, ArchiveFolders: map[string]string{
+		"INBOX": "Archive",
+	}}
+	inbox := &mocks.MockInbox{}
+	if _, err := createTestSession(config).forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
+	}
+
+	copies := make([]mocks.CommandCopy, 0)
+	for _, cmd := range ts.Commands {
+		switch v := cmd.(type) {
+		case mocks.CommandCopy:
+			copies = append(copies, v)
+		}
+	}
+
+	{
+		got := len(copies)
+		if got != 1 {
+			t.Fatalf("len(copies) = %d; want 1", got)
+		}
+	}
+
+	copy := copies[0]
+	{
+		got := copy.NumSet.String()
+		if got != "1:3" {
+			t.Fatalf("copy.NumSet = %s; want 1:3", got)
+		}
+	}
+	{
+		got := copy.Dest
+		if got != "Archive" {
+			t.Fatalf("copy.Dest = %s; want Archive", got)
+		}
+	}
+
+	{
+		got := ts.Messages["INBOX"]
+		expected := []uint32{}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[INBOX] = %v; want %v", got, expected)
+		}
+	}
+	{
+		got := slices.Sorted(slices.Values(ts.Messages["Archive"]))
+		expected := []uint32{4, 5, 6} // fresh UID's because we used COPY
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[Archive] = %v; want %v", got, expected)
+		}
+	}
+}
+
 func TestForwardRetriesMessage(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
 		"INBOX": []uint32{1},
@@ -966,6 +1084,74 @@ func TestForwardSkipsFailedMessage(t *testing.T) {
 		got := isFailureNotification(inbox.Messages[1])
 		if !got {
 			t.Fatal("inbox.Messages[1] does not appear to be a Turbogmailify failure notification")
+		}
+	}
+}
+
+func TestForwardFailsBatchOneMove(t *testing.T) {
+	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
+		"INBOX": []uint32{1, 2, 3},
+	}, true)
+	defer ts.CloseServer()
+
+	config := &configImap{Address: addr, Folders: map[string]([]string){
+		"INBOX": []string{"INBOX"},
+	}, FailedFolders: map[string]string{
+		"INBOX": "Failed",
+	}}
+	session := createTestSession(config)
+	inbox := &mocks.ErrorInbox{
+		Returns: mocks.ErrNonRetryable,
+	}
+
+	// This should import the message only once.
+	for range 2 {
+		if _, err := session.forwardForServer(inbox); err != nil {
+			t.Fatalf("Error executing forwardForServer: %v", err)
+		}
+	}
+
+	moves := make([]mocks.CommandMove, 0)
+	for _, cmd := range ts.Commands {
+		switch v := cmd.(type) {
+		case mocks.CommandMove:
+			moves = append(moves, v)
+		}
+	}
+
+	{
+		got := len(moves)
+		if got != 1 {
+			t.Fatalf("len(moves) = %d; want 1", got)
+		}
+	}
+
+	move := moves[0]
+	{
+		got := move.NumSet.String()
+		if got != "1:3" {
+			t.Fatalf("move.NumSet = %s; want 1:3", got)
+		}
+	}
+	{
+		got := move.Dest
+		if got != "Failed" {
+			t.Fatalf("move.Dest = %s; want Failed", got)
+		}
+	}
+
+	{
+		got := ts.Messages["INBOX"]
+		expected := []uint32{}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[INBOX] = %v; want %v", got, expected)
+		}
+	}
+	{
+		got := slices.Sorted(slices.Values(ts.Messages["Failed"]))
+		expected := []uint32{1, 2, 3}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[Failed] = %v; want %v", got, expected)
 		}
 	}
 }
