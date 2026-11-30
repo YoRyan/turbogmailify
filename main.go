@@ -307,7 +307,7 @@ func createForwardConfig(c *configImap) forwardConfig {
 	})
 
 	return forwardConfig{
-		id:             c.Username,
+		id:             c.Username + "/" + c.Address,
 		folderToLabels: folders,
 		// Reusing ordered is more convenient than iterating through all the
 		// keys in folders just to produce a slice.
@@ -411,7 +411,7 @@ func connectSession(c *configImap, f *forwardConfig, importFailedUids map[string
 	// Open the connection.
 	client, err := imapclient.DialTLS(c.Address, &imapclient.Options{UnilateralDataHandler: dataHandler})
 	if err != nil {
-		slog.Error("Error connecting to IMAP server", "err", err)
+		slog.Error("Error connecting to IMAP server", "account", f.id, "err", err)
 		return nil, err
 	}
 
@@ -420,7 +420,7 @@ func connectSession(c *configImap, f *forwardConfig, importFailedUids map[string
 		Login(c.Username, c.Password).
 		Wait(); err != nil {
 
-		slog.Error("LOGIN error", "err", err)
+		slog.Error("LOGIN error", "account", f.id, "err", err)
 		client.Close()
 		return nil, err
 	}
@@ -430,9 +430,11 @@ func connectSession(c *configImap, f *forwardConfig, importFailedUids map[string
 
 // Make a new connection to the IMAP server and retrieve and process messages.
 func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err error) {
+	fc := s.config
+
 	// Interrogate each folder and retrieve and process everything inside.
 	// Idle folder is always last so it remains selected when we enter IDLE.
-	for _, folder := range s.config.folderOrderIdleLast {
+	for _, folder := range fc.folderOrderIdleLast {
 		// Batch transactions so that we do not attempt to forward too many messages in a single operation.
 		for {
 			// SELECT picks the desired folder and also comes with a message count.
@@ -440,7 +442,7 @@ func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err e
 				Select(folder, nil).
 				Wait()
 			if err != nil {
-				slog.Error("SELECT error", "err", err)
+				slog.Error("SELECT error", "account", fc.id, "folder", folder, "err", err)
 				return networkRetryTime, err
 			}
 
@@ -486,10 +488,11 @@ func (s *session) forwardOneBatch(gm gmailInbox, folder string, numMessages uint
 		}
 
 		sum := messageSummary(envelope)
-		slog.Info("Importing message", "account", fc.id, "folder", folder, "subject", sum.subject, "messageId", sum.messageId, "size", sum.size)
+		logMeta := []any{"account", fc.id, "folder", folder, "subject", sum.subject, "messageId", sum.messageId, "size", sum.size}
+		slog.Info("Importing message", logMeta...)
 
 		if err := gm.DoImport(envelope, fc.folderToNeverMarkSpam[folder], fc.folderToProcessForCalendar[folder], labels...); err != nil {
-			slog.Error("Error importing message", "err", err)
+			slog.Error("Error importing message", slices.AppendSeq([]any{"err", err}, slices.Values(logMeta))...)
 			if isImportRetryable(err) {
 				// Leave it alone; try again next cycle.
 			} else {
@@ -642,14 +645,11 @@ func (gm *gmailInboxReal) DoImport(envelope []byte, neverMarkSpam, processForCal
 			googleapi.ContentType("message/rfc822")).
 		Do()
 	if err != nil {
-		slog.Error("Error uploading to Gmail", "err", err)
 		return err
 	}
 
 	if r.HTTPStatusCode != 200 {
-		err := fmt.Errorf("gmail returned status code: %v", r.HTTPStatusCode)
-		slog.Error("Gmail upload returned HTTP status code", "code", r.HTTPStatusCode)
-		return err
+		return fmt.Errorf("gmail returned status code: %v", r.HTTPStatusCode)
 	}
 
 	return nil
