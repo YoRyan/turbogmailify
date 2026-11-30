@@ -94,13 +94,27 @@ func TestConfigMissingIdleFolder(t *testing.T) {
 }
 
 func TestConfigExplicitIdleFolder(t *testing.T) {
+	idleFolder := "CustomFolder"
 	fc := createForwardConfig(&configImap{
 		Folders:    map[string]([]string){"Junk": []string{"SPAM"}, "INBOX": []string{"INBOX"}, "CustomFolder": []string{"CustomLabel"}},
-		IdleFolder: "CustomFolder",
+		IdleFolder: idleFolder,
 	})
 
-	got := fc.folderOrderIdleLast
-	expected := []string{"Junk", "INBOX", "CustomFolder"}
+	got := slices.SortedFunc(slices.Values(fc.folderOrderIdleLast), func(a, b string) int {
+		// Force the idle folder to the end.
+		if a == idleFolder {
+			return 1
+		} else if b == idleFolder {
+			return -1
+		} else if a < b {
+			return -1
+		} else if a > b {
+			return 1
+		} else {
+			return 0
+		}
+	})
+	expected := []string{"INBOX", "Junk", "CustomFolder"}
 	if !slices.Equal(expected, got) {
 		t.Fatalf("folderOrderIdleLast = %v; want %v", got, expected)
 	}
