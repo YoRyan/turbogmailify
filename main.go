@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"maps"
 	"net/mail"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -293,13 +295,16 @@ func createForwardConfig(c *configImap) forwardConfig {
 		}
 	}
 
-	ordered := make([]string, 0, len(folders))
-	for folder := range folders {
-		if folder != idle {
-			ordered = append(ordered, folder)
+	ordered := slices.SortedStableFunc(maps.Keys(folders), func(a, b string) int {
+		// Force the idle folder to be last.
+		if a == idle {
+			return 1
+		} else if b == idle {
+			return -1
+		} else {
+			return 0
 		}
-	}
-	ordered = append(ordered, idle)
+	})
 
 	return forwardConfig{
 		id:             c.Username,

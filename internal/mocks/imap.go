@@ -1,6 +1,7 @@
 package mocks
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -187,13 +188,10 @@ func (s *TestServer) Store(w *imapserver.FetchWriter, numSet imap.NumSet, flags 
 	}
 
 	if present, ok := s.Messages[s.mailbox]; ok {
-		newPresent := make([]uint32, 0)
-		for _, n := range present {
-			if _, remove := toRemove[n]; !remove {
-				newPresent = append(newPresent, n)
-			}
-		}
-		s.Messages[s.mailbox] = newPresent
+		s.Messages[s.mailbox] = slices.DeleteFunc(present, func(n uint32) bool {
+			_, remove := toRemove[n]
+			return remove
+		})
 	}
 
 	return nil
@@ -232,24 +230,19 @@ func (s *TestServer) Move(w *imapserver.MoveWriter, numSet imap.NumSet, dest str
 		toMove[n] = struct{}{}
 	}
 
-	// Remove the UID"s to be removed from all mailboxes.
+	// Remove the UID's to be moved from all mailboxes.
 	for mailbox, uids := range s.Messages {
-		newUids := make([]uint32, 0)
-		for _, n := range uids {
-			if _, move := toMove[n]; !move {
-				newUids = append(newUids, n)
-			}
-		}
-		s.Messages[mailbox] = newUids
+		s.Messages[mailbox] = slices.DeleteFunc(uids, func(n uint32) bool {
+			_, move := toMove[n]
+			return move
+		})
 	}
 
 	// Add them to the destination mailbox.
 	if _, ok := s.Messages[dest]; !ok {
 		s.Messages[dest] = make([]uint32, 0)
 	}
-	for n := range toMove {
-		s.Messages[dest] = append(s.Messages[dest], n)
-	}
+	s.Messages[dest] = slices.AppendSeq(s.Messages[dest], maps.Keys(toMove))
 
 	return nil
 }
@@ -257,11 +250,7 @@ func (s *TestServer) Move(w *imapserver.MoveWriter, numSet imap.NumSet, dest str
 func (s *TestServer) highestUid() uint32 {
 	var highest uint32 = 0
 	for _, uids := range s.Messages {
-		for _, n := range uids {
-			if n > highest {
-				highest = n
-			}
-		}
+		highest = max(highest, slices.Max(uids))
 	}
 	return highest
 }

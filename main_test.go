@@ -38,21 +38,6 @@ func createTestSession(c *configImap) *session {
 	}
 }
 
-func slicesEqual[T comparable](t *testing.T, want []T, got []T) {
-	lGot := len(got)
-	lWant := len(want)
-	if lGot != lWant {
-		t.Fatalf("len(got) = %d; want %d", lGot, lWant)
-	}
-
-	for i, w := range want {
-		g := got[i]
-		if g != w {
-			t.Fatalf("got[%d] = %v; want %v", i, g, w)
-		}
-	}
-}
-
 func TestConfigFromDefault(t *testing.T) {
 	fc := createForwardConfig(&configImap{})
 
@@ -70,9 +55,29 @@ func TestConfigFromDefault(t *testing.T) {
 		}
 	}
 
-	slicesEqual(t, []string{"INBOX"}, fc.folderToLabels["INBOX"])
-	slicesEqual(t, []string{"SPAM"}, fc.folderToLabels["Junk"])
-	slicesEqual(t, []string{"Junk", "INBOX"}, fc.folderOrderIdleLast)
+	{
+		got := fc.folderToLabels["INBOX"]
+		expected := []string{"INBOX"}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("folderToLabels[INBOX] = %v; want %v", got, expected)
+		}
+	}
+
+	{
+		got := fc.folderToLabels["Junk"]
+		expected := []string{"SPAM"}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("folderToLabels[Junk] = %v; want %v", got, expected)
+		}
+	}
+
+	{
+		got := fc.folderOrderIdleLast
+		expected := []string{"Junk", "INBOX"}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("folderOrderIdleLast = %v; want %v", got, expected)
+		}
+	}
 }
 
 func TestConfigMissingIdleFolder(t *testing.T) {
@@ -1129,25 +1134,19 @@ func TestFolderSelectOrderMatchesConfig(t *testing.T) {
 		t.Fatalf("Error executing forwardForServer: %v", err)
 	}
 
-	mailboxes := make([]string, 0)
+	got := make([]string, 0)
 	for _, cmd := range ts.Commands {
 		switch v := cmd.(type) {
 		case mocks.CommandSelect:
-			mailboxes = append(mailboxes, v.Mailbox)
+			got = append(got, v.Mailbox)
 		}
 	}
+	got = slices.Compact(got)
 
-	var (
-		distinct = make([]string, 0)
-		head     = ""
-	)
-	for _, s := range mailboxes {
-		if s != head {
-			distinct = append(distinct, s)
-			head = s
-		}
+	expected := createForwardConfig(config).folderOrderIdleLast
+	if !slices.Equal(expected, got) {
+		t.Fatalf("selected folders = %v; want %v", got, expected)
 	}
-	slicesEqual(t, createForwardConfig(config).folderOrderIdleLast, distinct)
 }
 
 func TestIdleFolderSelectIsLast(t *testing.T) {
