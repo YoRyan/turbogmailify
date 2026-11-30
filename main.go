@@ -486,7 +486,7 @@ func (s *session) forwardOneBatch(gm gmailInbox, folder string, numMessages uint
 		}
 
 		sum := messageSummary(envelope)
-		slog.Info("Importing message", "account", fc.id, "folder", folder, "size", sum.size, "subject", sum.subject)
+		slog.Info("Importing message", "account", fc.id, "folder", folder, "subject", sum.subject, "messageId", sum.messageId, "size", sum.size)
 
 		if err := gm.DoImport(envelope, fc.folderToNeverMarkSpam[folder], fc.folderToProcessForCalendar[folder], labels...); err != nil {
 			slog.Error("Error importing message", "err", err)
