@@ -840,7 +840,7 @@ func TestForwardBatchesImapCommands(t *testing.T) {
 	expected = append(expected, fmt.Sprintf("STORE_%d", numMessagesBatch*2+1))
 
 	if !slices.Equal(got, expected) {
-		t.Fatalf("%v != %v", got, expected)
+		t.Fatalf("imap command log != %v; want %v", got, expected)
 	}
 }
 
