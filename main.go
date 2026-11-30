@@ -512,7 +512,7 @@ func (s *session) forwardOneBatch(gm gmailInbox, folder string, numMessages uint
 						"Folder":      folder,
 						"Size":        sum.size,
 						"Disposition": disposition,
-							// Make sure to escape these values properly. They come from directly from raw email headers.
+						// Make sure to escape these values properly. They come directly from raw email headers.
 						"Subject":   sum.subject,
 						"MessageID": sum.messageId,
 					})
