@@ -39,6 +39,10 @@ func createTestSession(c *configImap) *session {
 	}
 }
 
+func isFailureNotification(msg mocks.Message) bool {
+	return strings.Contains(string(msg.Envelope), "Message Import Failure")
+}
+
 func TestConfigFromDefault(t *testing.T) {
 	fc := createForwardConfig(&configImap{})
 
@@ -710,6 +714,22 @@ func TestForwardArchiveUsesImapMove(t *testing.T) {
 			t.Fatalf("move.Dest = %s; want Archive", got)
 		}
 	}
+
+	{
+		got := ts.Messages["INBOX"]
+		expected := []uint32{}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[INBOX] = %v; want %v", got, expected)
+		}
+	}
+
+	{
+		got := ts.Messages["Archive"]
+		expected := []uint32{1}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[Archive] = %v; want %v", got, expected)
+		}
+	}
 }
 
 func TestForwardArchiveUsesImapCopy(t *testing.T) {
@@ -874,9 +894,23 @@ func TestForwardMovesFailedMessage(t *testing.T) {
 		}
 	}
 	{
-		msg := inbox.Messages[1]
-		if !strings.Contains(string(msg.Envelope), "Message Import Failure") {
-			t.Fatalf("inbox.Messages[1] does not look like a failure notification from turbogmailify")
+		got := ts.Messages["INBOX"]
+		expected := []uint32{}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[INBOX] = %v; want %v", got, expected)
+		}
+	}
+	{
+		got := ts.Messages["Failed"]
+		expected := []uint32{1}
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[Failed] = %v; want %v", got, expected)
+		}
+	}
+	{
+		got := isFailureNotification(inbox.Messages[1])
+		if !got {
+			t.Fatal("inbox.Messages[1] does not appear to be a Turbogmailify failure notification")
 		}
 	}
 }
@@ -934,9 +968,9 @@ func TestForwardSkipsFailedMessage(t *testing.T) {
 		}
 	}
 	{
-		msg := inbox.Messages[1]
-		if !strings.Contains(string(msg.Envelope), "Message Import Failure") {
-			t.Fatalf("inbox.Messages[1] does not look like a failure notification from turbogmailify")
+		got := isFailureNotification(inbox.Messages[1])
+		if !got {
+			t.Fatal("inbox.Messages[1] does not appear to be a Turbogmailify failure notification")
 		}
 	}
 }
