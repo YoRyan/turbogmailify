@@ -83,7 +83,7 @@ func TestConfigFromDefault(t *testing.T) {
 
 func TestConfigMissingIdleFolder(t *testing.T) {
 	fc := createForwardConfig(&configImap{
-		Folders: map[string]([]string){"Junk": []string{"SPAM"}, "INBOX": []string{"INBOX"}},
+		Folders: map[string]([]string){"Junk": {"SPAM"}, "INBOX": {"INBOX"}},
 	})
 
 	got := fc.folderOrderIdleLast
@@ -96,7 +96,7 @@ func TestConfigMissingIdleFolder(t *testing.T) {
 func TestConfigExplicitIdleFolder(t *testing.T) {
 	idleFolder := "CustomFolder"
 	fc := createForwardConfig(&configImap{
-		Folders:    map[string]([]string){"Junk": []string{"SPAM"}, "INBOX": []string{"INBOX"}, "CustomFolder": []string{"CustomLabel"}},
+		Folders:    map[string]([]string){"Junk": {"SPAM"}, "INBOX": {"INBOX"}, "CustomFolder": {"CustomLabel"}},
 		IdleFolder: idleFolder,
 	})
 
@@ -123,8 +123,8 @@ func TestConfigExplicitIdleFolder(t *testing.T) {
 func TestConfigArchiveDefined(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX": []string{"INBOX"},
-			"Junk":  []string{"SPAM"},
+			"INBOX": {"INBOX"},
+			"Junk":  {"SPAM"},
 		},
 		ArchiveFolders: map[string]string{
 			"INBOX": "Archive",
@@ -163,8 +163,8 @@ func TestConfigArchiveDefinedWithDefaultFolders(t *testing.T) {
 func TestConfigArchivePartial(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX": []string{"INBOX"},
-			"Junk":  []string{"SPAM"},
+			"INBOX": {"INBOX"},
+			"Junk":  {"SPAM"},
 		},
 		ArchiveFolders: map[string]string{
 			"INBOX": "Archive",
@@ -183,8 +183,8 @@ func TestConfigArchivePartial(t *testing.T) {
 func TestConfigArchivePartialWithFallback(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX": []string{"INBOX"},
-			"Junk":  []string{"SPAM"},
+			"INBOX": {"INBOX"},
+			"Junk":  {"SPAM"},
 		},
 		ArchiveFolders: map[string]string{
 			"Junk": "ArchiveJunk",
@@ -205,8 +205,8 @@ func TestConfigArchivePartialWithFallback(t *testing.T) {
 func TestConfigArchiveOnlyFallback(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX": []string{"INBOX"},
-			"Junk":  []string{"SPAM"},
+			"INBOX": {"INBOX"},
+			"Junk":  {"SPAM"},
 		},
 		ArchiveFolders: map[string]string{
 			"*": "Archive",
@@ -226,8 +226,8 @@ func TestConfigArchiveOnlyFallback(t *testing.T) {
 func TestConfigFailedDefined(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX": []string{"INBOX"},
-			"Junk":  []string{"SPAM"},
+			"INBOX": {"INBOX"},
+			"Junk":  {"SPAM"},
 		},
 		FailedFolders: map[string]string{
 			"INBOX": "Failed",
@@ -248,8 +248,8 @@ func TestConfigFailedDefined(t *testing.T) {
 func TestConfigFailedPartial(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX": []string{"INBOX"},
-			"Junk":  []string{"SPAM"},
+			"INBOX": {"INBOX"},
+			"Junk":  {"SPAM"},
 		},
 		FailedFolders: map[string]string{
 			"INBOX": "Failed",
@@ -268,8 +268,8 @@ func TestConfigFailedPartial(t *testing.T) {
 func TestConfigFailedPartialWithFallback(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX": []string{"INBOX"},
-			"Junk":  []string{"SPAM"},
+			"INBOX": {"INBOX"},
+			"Junk":  {"SPAM"},
 		},
 		FailedFolders: map[string]string{
 			"Junk": "FailedJunk",
@@ -290,9 +290,9 @@ func TestConfigFailedPartialWithFallback(t *testing.T) {
 func TestConfigNeverMarkSpam(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX":        []string{"INBOX"},
-			"CustomFolder": []string{"INBOX"},
-			"Junk":         []string{"SPAM"},
+			"INBOX":        {"INBOX"},
+			"CustomFolder": {"INBOX"},
+			"Junk":         {"SPAM"},
 		},
 		NeverMarkSpam: map[string]bool{
 			"INBOX":        true,
@@ -323,9 +323,9 @@ func TestConfigNeverMarkSpamDefault(t *testing.T) {
 func TestConfigProcessForCalendar(t *testing.T) {
 	fc := createForwardConfig(&configImap{
 		Folders: map[string]([]string){
-			"INBOX":        []string{"INBOX"},
-			"CustomFolder": []string{"INBOX"},
-			"Junk":         []string{"SPAM"},
+			"INBOX":        {"INBOX"},
+			"CustomFolder": {"INBOX"},
+			"Junk":         {"SPAM"},
 		},
 		ProcessForCalendar: map[string]bool{
 			"CustomFolder": true,
@@ -355,7 +355,7 @@ func TestConfigProcessForCalendarDefault(t *testing.T) {
 
 func TestDefaultForward(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, false)
 	defer ts.CloseServer()
 
@@ -390,7 +390,7 @@ func TestDefaultForward(t *testing.T) {
 
 func TestForwardWithLabels(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, false)
 	defer ts.CloseServer()
 
@@ -424,8 +424,8 @@ func TestForwardWithLabels(t *testing.T) {
 
 func TestForwardMultipleFolders(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX":        []uint32{2},
-		"CustomFolder": []uint32{1},
+		"INBOX":        {2},
+		"CustomFolder": {1},
 	}, false)
 	defer ts.CloseServer()
 
@@ -455,7 +455,7 @@ func TestForwardMultipleFolders(t *testing.T) {
 
 func TestForwardSetsNeverMarkSpam(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, false)
 	defer ts.CloseServer()
 
@@ -490,7 +490,7 @@ func TestForwardSetsNeverMarkSpam(t *testing.T) {
 
 func TestForwardSetsProcessForCalendar(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, false)
 	defer ts.CloseServer()
 
@@ -525,7 +525,7 @@ func TestForwardSetsProcessForCalendar(t *testing.T) {
 
 func TestForwardImapCommands(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, false)
 	defer ts.CloseServer()
 
@@ -684,7 +684,7 @@ func TestForwardBatchesImapCommands(t *testing.T) {
 
 func TestForwardArchiveUsesImapMove(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, true)
 	defer ts.CloseServer()
 
@@ -743,7 +743,7 @@ func TestForwardArchiveUsesImapMove(t *testing.T) {
 
 func TestForwardArchiveUsesImapCopy(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, false)
 	defer ts.CloseServer()
 
@@ -787,7 +787,7 @@ func TestForwardArchiveUsesImapCopy(t *testing.T) {
 
 func TestForwardArchivesBatchOneMove(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1, 2, 3},
+		"INBOX": {1, 2, 3},
 	}, true)
 	defer ts.CloseServer()
 
@@ -846,7 +846,7 @@ func TestForwardArchivesBatchOneMove(t *testing.T) {
 
 func TestForwardArchivesBatchOneCopy(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1, 2, 3},
+		"INBOX": {1, 2, 3},
 	}, false)
 	defer ts.CloseServer()
 
@@ -905,12 +905,12 @@ func TestForwardArchivesBatchOneCopy(t *testing.T) {
 
 func TestForwardRetriesMessage(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, false)
 	defer ts.CloseServer()
 
 	config := &configImap{Address: addr, Folders: map[string]([]string){
-		"INBOX": []string{"INBOX"},
+		"INBOX": {"INBOX"},
 	}}
 	session := createTestSession(config)
 	inbox := &mocks.ErrorInbox{
@@ -959,12 +959,12 @@ func TestForwardRetriesMessage(t *testing.T) {
 
 func TestForwardMovesFailedMessage(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, true)
 	defer ts.CloseServer()
 
 	config := &configImap{Address: addr, Folders: map[string]([]string){
-		"INBOX": []string{"INBOX"},
+		"INBOX": {"INBOX"},
 	}, FailedFolders: map[string]string{
 		"INBOX": "Failed",
 	}}
@@ -1044,12 +1044,12 @@ func TestForwardMovesFailedMessage(t *testing.T) {
 
 func TestForwardSkipsFailedMessage(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1},
+		"INBOX": {1},
 	}, true)
 	defer ts.CloseServer()
 
 	config := &configImap{Address: addr, Folders: map[string]([]string){
-		"INBOX": []string{"INBOX"},
+		"INBOX": {"INBOX"},
 	}}
 	session := createTestSession(config)
 	inbox := &mocks.ErrorInbox{
@@ -1104,12 +1104,12 @@ func TestForwardSkipsFailedMessage(t *testing.T) {
 
 func TestForwardFailsBatchOneMove(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX": []uint32{1, 2, 3},
+		"INBOX": {1, 2, 3},
 	}, true)
 	defer ts.CloseServer()
 
 	config := &configImap{Address: addr, Folders: map[string]([]string){
-		"INBOX": []string{"INBOX"},
+		"INBOX": {"INBOX"},
 	}, FailedFolders: map[string]string{
 		"INBOX": "Failed",
 	}}
@@ -1172,9 +1172,9 @@ func TestForwardFailsBatchOneMove(t *testing.T) {
 
 func TestFolderSelectOrderMatchesConfig(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX":        []uint32{1},
-		"Junk":         []uint32{2},
-		"CustomFolder": []uint32{3},
+		"INBOX":        {1},
+		"Junk":         {2},
+		"CustomFolder": {3},
 	}, false)
 	defer ts.CloseServer()
 
@@ -1204,9 +1204,9 @@ func TestFolderSelectOrderMatchesConfig(t *testing.T) {
 
 func TestIdleFolderSelectIsLast(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
-		"INBOX":        []uint32{1},
-		"Junk":         []uint32{2},
-		"CustomFolder": []uint32{3},
+		"INBOX":        {1},
+		"Junk":         {2},
+		"CustomFolder": {3},
 	}, false)
 	defer ts.CloseServer()
 
