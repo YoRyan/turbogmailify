@@ -30,9 +30,7 @@ If running cost is a concern, you needn't necessarily pay for a VPS just to run 
 
 #### What about other self-hosted solutions? [Fetch2Gmail](https://github.com/threehappypenguins/fetch2gmail)? [InboxBridge](https://github.com/tdferreira/inboxbridge)?
 
-Brevity is the soul of wit: Turbogmailify accomplishes everything it needs to do in less than 1000 lines of easily auditable Go [code](main.go) (reputable imports excepted). There are no web UI's, SQL databases, or giant LLM-written commits here. As of July 2026, Turbogmailify also includes key features that Fetch2Gmail does not, such as support for IMAP IDLE, support for checking multiple IMAP folders, and support for Gmail labels.
-
-Turbogmailify's development history dates back to [2024](https://youngryan.com/2024/check-emails-from-gmail-briskly-go-getmail/) and has served as the author's principal way to import email since then. Knock on wood, it has yet to lose a single message.
+Brevity is the soul of wit: Turbogmailify accomplishes everything it needs to do in less than 1000 lines of easily auditable Go [code](main.go) (reputable imports excepted). The forwarding algorithm is entirely stateless, and there are no web UI's, SQL databases, or giant LLM-written commits here. Turbogmailify's development history dates back to [2024](https://youngryan.com/2024/check-emails-from-gmail-briskly-go-getmail/) and has served as the author's principal way to import email since then. Knock on wood, it has yet to lose a single message.
 
 #### What about IMAP to IMAP syncing? [imapsync](https://imapsync.lamiral.info/)? [Magpie](https://github.com/FynleyMsg/Magpie)?
 
