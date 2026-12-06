@@ -1170,6 +1170,137 @@ func TestForwardFailsBatchOneMove(t *testing.T) {
 	}
 }
 
+func TestForwardSkipsEntireBatch(t *testing.T) {
+	// Stuff the IMAP inbox with numMessageBatch messages.
+	uids := make([]uint32, numMessagesBatch)
+	for i := range uids {
+		uids[i] = uint32(i + 1)
+	}
+	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
+		"INBOX": uids,
+	}, true)
+	defer ts.CloseServer()
+
+	config := &configImap{Address: addr, Folders: map[string]([]string){
+		"INBOX": {"INBOX"},
+	}}
+	session := createTestSession(config)
+	inbox := &mocks.ErrorInbox{
+		Returns: mocks.ErrNonRetryable,
+	}
+
+	// Attempt two runs. This should result in a mock Gmail mailbox of length
+	// numMessagesBatch*2 (the submitted messages plus an equal number of
+	// failure notifications). The second run should be a noop.
+	for range 2 {
+		if _, err := session.forwardForServer(inbox); err != nil {
+			t.Fatalf("Error executing forwardForServer: %v", err)
+		}
+	}
+
+	{
+		got := len(inbox.Messages)
+		expected := numMessagesBatch * 2
+		if got != expected {
+			t.Fatalf("let(inbox.Messages) = %d; want %d", got, expected)
+		}
+	}
+	{
+		got := 0
+		for _, msg := range inbox.Messages {
+			if isFailureNotification(msg) {
+				got++
+			}
+		}
+		expected := numMessagesBatch
+		if got != expected {
+			t.Fatalf("inbox.Messages contains %d failure notifications; want %d", got, expected)
+		}
+	}
+
+	// Adding another message to the IMAP inbox should result in two more
+	// imports (submitted message plus failure). The idea is that this should
+	// work even though we are leaving greater than numMessagesBatch messages
+	// permanently in the IMAP inbox.
+	ts.Messages["INBOX"] = append(ts.Messages["INBOX"], numMessagesBatch+1+1)
+
+	for range 2 {
+		if _, err := session.forwardForServer(inbox); err != nil {
+			t.Fatalf("Error executing forwardForServer: %v", err)
+		}
+	}
+
+	{
+		got := len(inbox.Messages)
+		expected := (numMessagesBatch + 1) * 2
+		if got != expected {
+			t.Fatalf("let(inbox.Messages) = %d; want %d", got, expected)
+		}
+	}
+	{
+		got := 0
+		for _, msg := range inbox.Messages {
+			if isFailureNotification(msg) {
+				got++
+			}
+		}
+		expected := numMessagesBatch + 1
+		if got != expected {
+			t.Fatalf("inbox.Messages contains %d failure notifications; want %d", got, expected)
+		}
+	}
+}
+
+func TestForwardSkipsMultipleBatches(t *testing.T) {
+	n := numMessagesBatch*3 + 1
+
+	uids := make([]uint32, n)
+	for i := range uids {
+		uids[i] = uint32(i + 1)
+	}
+	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
+		"INBOX": uids,
+	}, true)
+	defer ts.CloseServer()
+
+	config := &configImap{Address: addr, Folders: map[string]([]string){
+		"INBOX": {"INBOX"},
+	}}
+	session := createTestSession(config)
+	inbox := &mocks.ErrorInbox{
+		Returns: mocks.ErrNonRetryable,
+	}
+
+	// Attempt two runs. This should result in a mock Gmail mailbox of length
+	// n*2 (the submitted messages plus an equal number of failure notifications).
+	// The second run should be a noop.
+	for range 2 {
+		if _, err := session.forwardForServer(inbox); err != nil {
+			t.Fatalf("Error executing forwardForServer: %v", err)
+		}
+	}
+
+	{
+		got := len(inbox.Messages)
+		expected := n * 2
+		if got != expected {
+			t.Fatalf("let(inbox.Messages) = %d; want %d", got, expected)
+		}
+	}
+	{
+		got := 0
+		for _, msg := range inbox.Messages {
+			if isFailureNotification(msg) {
+				got++
+			}
+		}
+		expected := n
+		if got != expected {
+			t.Fatalf("inbox.Messages contains %d failure notifications; want %d", got, expected)
+		}
+	}
+}
+
 func TestFolderSelectOrderMatchesConfig(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
 		"INBOX":        {1},

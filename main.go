@@ -435,9 +435,12 @@ func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err e
 	// Interrogate each folder and retrieve and process everything inside.
 	// Idle folder is always last so it remains selected when we enter IDLE.
 	for _, folder := range fc.folderOrderIdleLast {
-		// Batch transactions so that we do not attempt to forward too many messages in a single operation.
+		// Batch transactions so that we do not attempt to forward too many
+		// messages in a single operation.
 		for {
 			// SELECT picks the desired folder and also comes with a message count.
+			// Every batch operation will affect the sequence numbers, so we have
+			// to start over with a new SELECT for each batch.
 			inbox, err := s.client.
 				Select(folder, nil).
 				Wait()
@@ -446,17 +449,82 @@ func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err e
 				return networkRetryTime, err
 			}
 
-			if inbox.NumMessages <= 0 {
-				break
+			var (
+				seq      = 1
+				seqLimit = int(inbox.NumMessages)
+				results  = make(map[imap.UID]importResult, 0)
+			)
+
+			// Attempt up to numMessagesBatch imports.
+			for ; seq <= seqLimit && len(results) < numMessagesBatch; seq++ {
+				uid, envelope, err := s.fetchMessage(uint32(seq))
+				if err != nil {
+					return networkRetryTime, err
+				}
+
+				if _, failed := s.importFailedUids[folder][uid]; failed {
+					// Skip anything on the in-memory blacklist. Crucially, this
+					// doesn't count toward len(results). We need to keep
+					// processing mail even if the number of stuck, blacklisted
+					// messages in the mailbox is greater than numMessagesBatch.
+					continue
+				}
+
+				results[uid] = s.importMessage(gm, folder, envelope)
 			}
 
-			batch := min(inbox.NumMessages, numMessagesBatch)
-			if cooldown, err := s.forwardOneBatch(gm, folder, batch); err != nil {
-				return cooldown, err
+			// Archive or delete messages that successfully imported.
+			succeededUids := slices.Collect(func(yield func(imap.UID) bool) {
+				for uid, result := range results {
+					if result == importSucceeded {
+						if !yield(uid) {
+							return
+						}
+					}
+				}
+			})
+			if len(succeededUids) > 0 {
+				if dest, ok := fc.folderToArchive[folder]; ok {
+					// Move to the configured archive folder.
+					if err := s.moveMessages(succeededUids, dest); err != nil {
+						return networkRetryTime, err
+					}
+				} else {
+					// Expunge
+					if err := s.deleteMessages(succeededUids); err != nil {
+						return networkRetryTime, err
+					}
+				}
 			}
 
-			remainder := inbox.NumMessages - batch
-			if remainder <= 0 {
+			// Move or blacklist messages that failed to import. (Ignore
+			// failures that are retryable; we'll just leave them for the next
+			// batch/attempt.)
+			failedUids := slices.Collect(func(yield func(imap.UID) bool) {
+				for uid, result := range results {
+					if result == importFailedAndNotified {
+						if !yield(uid) {
+							return
+						}
+					}
+				}
+			})
+			if len(failedUids) > 0 {
+				if failFolder, ok := fc.folderToFailed[folder]; ok {
+					// Move to the configured failed folder.
+					if err := s.moveMessages(failedUids, failFolder); err != nil {
+						return networkRetryTime, err
+					}
+				} else {
+					// Add to the in-memory blacklist.
+					for _, uid := range failedUids {
+						s.importFailedUids[folder][uid] = struct{}{}
+					}
+				}
+			}
+
+			if seq > seqLimit {
+				// Out of messages. We're done.
 				break
 			}
 		}
@@ -465,47 +533,40 @@ func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err e
 	return
 }
 
-func (s *session) forwardOneBatch(gm gmailInbox, folder string, numMessages uint32) (cooldown time.Duration, err error) {
+type importResult int
+
+const (
+	importSucceeded importResult = iota
+	importFailedWillRetry
+	importFailedAndNotified
+)
+
+// Attempt to import an email into Gmail.
+func (s *session) importMessage(gm gmailInbox, folder string, envelope []byte) importResult {
 	fc := s.config
-	labels := fc.folderToLabels[folder]
+	sum := messageSummary(envelope)
 
-	// Finish all imports as a single step before moving or expunging any
-	// messages. These operations affect the sequence numbers.
+	logMeta := []any{"account", fc.id, "folder", folder, "subject", sum.subject, "messageId", sum.messageId, "size", sum.size}
+	slog.Info("Importing message", logMeta...)
+
 	var (
-		successUids = make([]imap.UID, 0)
-		failUids    = make([]imap.UID, 0)
+		neverMarkSpam      = fc.folderToNeverMarkSpam[folder]
+		processForCalendar = fc.folderToProcessForCalendar[folder]
+		labels             = fc.folderToLabels[folder]
 	)
-	failFolder, failFolderOk := fc.folderToFailed[folder]
-	for i := range numMessages {
-		uid, envelope, err := s.fetchMessage(i + 1)
-		if err != nil {
-			return networkRetryTime, err
-		}
-
-		if _, failed := s.importFailedUids[folder][uid]; failed {
-			// Skip anything on the in-memory blacklist.
-			continue
-		}
-
-		sum := messageSummary(envelope)
-		logMeta := []any{"account", fc.id, "folder", folder, "subject", sum.subject, "messageId", sum.messageId, "size", sum.size}
-		slog.Info("Importing message", logMeta...)
-
-		if err := gm.DoImport(envelope, fc.folderToNeverMarkSpam[folder], fc.folderToProcessForCalendar[folder], labels...); err != nil {
-			slog.Error("Error importing message", slices.AppendSeq([]any{"err", err}, slices.Values(logMeta))...)
-			if isImportRetryable(err) {
-				// Leave it alone; try again next cycle.
+	if err := gm.DoImport(envelope, neverMarkSpam, processForCalendar, labels...); err != nil {
+		slog.Error("Error importing message", slices.AppendSeq([]any{"err", err}, slices.Values(logMeta))...)
+		if isImportRetryable(err) {
+			return importFailedWillRetry
+		} else {
+			var disposition string
+			if failFolder, ok := fc.folderToFailed[folder]; ok {
+				disposition = fmt.Sprintf("The message has been moved to %s, the configured IMAP folder for failed messages.", failFolder)
 			} else {
-				failUids = append(failUids, uid)
-
-				var disposition string
-				if failFolderOk {
-					disposition = fmt.Sprintf("The message has been moved to %s, the configured IMAP folder for failed messages.", failFolder)
-				} else {
-					disposition = "The message will not be uploaded again until the next restart of the service. It is recommended that you designate an IMAP folder to move failed messages into so they will not be retried again. This can be accomplished with the FailedFolders option."
-				}
-				body := executeTemplate(
-					template.Must(template.New("body").Parse(`<table>
+				disposition = "The message will not be uploaded again until the next restart of the service. It is recommended that you designate an IMAP folder to move failed messages into so they will not be retried again. This can be accomplished with the FailedFolders option."
+			}
+			body := executeTemplate(
+				template.Must(template.New("body").Parse(`<table>
 <tr><td>Error:</td><td>{{ .Error }}</td></tr>
 <tr><td>Account:</td><td>{{ .Account }}</td></tr>
 <tr><td>Folder:</td><td>{{ .Folder }}</td></tr>
@@ -514,52 +575,23 @@ func (s *session) forwardOneBatch(gm gmailInbox, folder string, numMessages uint
 <tr><td>Size:</td><td>{{ .Size }}</td></tr>
 </table>
 <p>{{ .Disposition }}</p>`)),
-					map[string]string{
-						"Error":       err.Error(),
-						"Account":     fc.id,
-						"Folder":      folder,
-						"Size":        sum.size,
-						"Disposition": disposition,
-						// Make sure to escape these values properly. They come directly from raw email headers.
-						"Subject":   sum.subject,
-						"MessageID": sum.messageId,
-					})
-				sendHtmlNotification(gm, fmt.Sprintf("Message Import Failure: %s (%s)", fc.id, folder), body)
-			}
-		} else {
-			successUids = append(successUids, uid)
-		}
-	}
+				map[string]string{
+					"Error":       err.Error(),
+					"Account":     fc.id,
+					"Folder":      folder,
+					"Size":        sum.size,
+					"Disposition": disposition,
+					// Make sure to escape these values properly. They come directly from raw email headers.
+					"Subject":   sum.subject,
+					"MessageID": sum.messageId,
+				})
+			sendHtmlNotification(gm, fmt.Sprintf("Message Import Failure: %s (%s)", fc.id, folder), body)
 
-	if len(successUids) > 0 {
-		if dest, ok := fc.folderToArchive[folder]; ok {
-			// Move to the configured archive folder.
-			if err := s.moveMessages(successUids, dest); err != nil {
-				return networkRetryTime, err
-			}
-		} else {
-			// Expunge
-			if err := s.deleteMessages(successUids); err != nil {
-				return networkRetryTime, err
-			}
+			return importFailedAndNotified
 		}
+	} else {
+		return importSucceeded
 	}
-
-	if len(failUids) > 0 {
-		if failFolderOk {
-			// Move to the configured failed folder.
-			if err := s.moveMessages(failUids, failFolder); err != nil {
-				return networkRetryTime, err
-			}
-		} else {
-			// Add to the in-memory blacklist.
-			for _, uid := range failUids {
-				s.importFailedUids[folder][uid] = struct{}{}
-			}
-		}
-	}
-
-	return
 }
 
 // Retrieve one message from an inbox by sequence number.
