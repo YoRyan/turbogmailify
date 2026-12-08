@@ -31,6 +31,8 @@ var (
 type ErrorInbox struct {
 	Returns  error
 	Messages []Message
+	// If nonzero, only the first Times imports return the error.
+	Times int
 }
 
 func (e *ErrorInbox) DoImport(envelope []byte, neverMarkSpam, processForCalendar bool, labels ...string) error {
@@ -40,5 +42,8 @@ func (e *ErrorInbox) DoImport(envelope []byte, neverMarkSpam, processForCalendar
 		NeverMarkSpam:      neverMarkSpam,
 		ProcessForCalendar: processForCalendar,
 	})
+	if e.Times > 0 && len(e.Messages) > e.Times {
+		return nil
+	}
 	return e.Returns
 }

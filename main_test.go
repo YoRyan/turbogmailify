@@ -957,6 +957,49 @@ func TestForwardRetriesMessage(t *testing.T) {
 	}
 }
 
+func TestForwardAttemptsMessagesOncePerRun(t *testing.T) {
+	// Stuff the IMAP inbox with more than numMessagesBatch messages, the first
+	// numMessagesBatch of which will fail to import.
+	n := numMessagesBatch + 2
+
+	uids := make([]uint32, n)
+	for i := range uids {
+		uids[i] = uint32(i + 1)
+	}
+	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
+		"INBOX": uids,
+	}, false)
+	defer ts.CloseServer()
+
+	config := &configImap{Address: addr, Folders: map[string]([]string){
+		"INBOX": {"INBOX"},
+	}}
+	session := createTestSession(config)
+	inbox := &mocks.ErrorInbox{
+		Returns: mocks.ErrRetryable,
+		Times:   numMessagesBatch,
+	}
+
+	// This should attempt every message once and import the ones at the end.
+	if _, err := session.forwardForServer(inbox); err != nil {
+		t.Fatalf("Error executing forwardForServer: %v", err)
+	}
+
+	{
+		got := len(inbox.Messages)
+		if got != n {
+			t.Fatalf("len(inbox.Messages) = %d; want %d", got, n)
+		}
+	}
+	{
+		got := ts.Messages["INBOX"]
+		expected := uids[:numMessagesBatch]
+		if !slices.Equal(expected, got) {
+			t.Fatalf("ts.Messages[INBOX] = %v; want %v", got, expected)
+		}
+	}
+}
+
 func TestForwardMovesFailedMessage(t *testing.T) {
 	ts, addr := mocks.CreateTestServer(map[string]([]uint32){
 		"INBOX": {1},
