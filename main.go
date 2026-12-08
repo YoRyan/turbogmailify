@@ -435,6 +435,8 @@ func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err e
 	// Interrogate each folder and retrieve and process everything inside.
 	// Idle folder is always last so it remains selected when we enter IDLE.
 	for _, folder := range fc.folderOrderIdleLast {
+		willRetryUids := make(map[imap.UID]struct{})
+
 		// Batch transactions so that we do not attempt to forward too many
 		// messages in a single operation.
 		for {
@@ -469,8 +471,17 @@ func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err e
 					// messages in the mailbox is greater than numMessagesBatch.
 					continue
 				}
+				if _, retry := willRetryUids[uid]; retry {
+					// Likewise, skip anything we're already leaving for the
+					// next run.
+					continue
+				}
 
-				results[uid] = s.importMessage(gm, folder, envelope)
+				result := s.importMessage(gm, folder, envelope)
+				if result == importFailedWillRetry {
+					willRetryUids[uid] = struct{}{}
+				}
+				results[uid] = result
 			}
 
 			// Archive or delete messages that successfully imported.
@@ -499,7 +510,7 @@ func (s *session) forwardForServer(gm gmailInbox) (cooldown time.Duration, err e
 
 			// Move or blacklist messages that failed to import. (Ignore
 			// failures that are retryable; we'll just leave them for the next
-			// batch/attempt.)
+			// run.)
 			failedUids := slices.Collect(func(yield func(imap.UID) bool) {
 				for uid, result := range results {
 					if result == importFailedAndNotified {
