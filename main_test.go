@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -1404,5 +1406,53 @@ func TestIdleFolderSelectIsLast(t *testing.T) {
 	got := mailboxes[len(mailboxes)-1]
 	if got != config.IdleFolder {
 		t.Fatalf("last mailbox = %s; want %s", got, config.IdleFolder)
+	}
+}
+
+func TestConnectTlsCompat(t *testing.T) {
+	// Record what the client offers, and then abort the handshake.
+	connect := func(tlsCompat bool) *tls.ClientHelloInfo {
+		hellos := make(chan *tls.ClientHelloInfo, 1)
+		listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+			GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+				hellos <- hello
+				return nil, errors.New("handshake aborted by test")
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		go func() {
+			if conn, err := listener.Accept(); err == nil {
+				conn.(*tls.Conn).Handshake()
+				conn.Close()
+			}
+		}()
+
+		c := &configImap{Address: listener.Addr().String(), TlsCompat: tlsCompat}
+		fc := createForwardConfig(c)
+		if _, err := connectSession(c, &fc, nil); err == nil {
+			t.Fatal("connectSession() succeeded; want handshake error")
+		}
+		return <-hellos
+	}
+
+	{
+		got := connect(false).SupportedVersions
+		if !slices.Contains(got, tls.VersionTLS13) {
+			t.Fatalf("default SupportedVersions = %x; want TLS 1.3 included", got)
+		}
+	}
+	{
+		hello := connect(true)
+		if got, expected := hello.SupportedVersions, []uint16{tls.VersionTLS12}; !slices.Equal(expected, got) {
+			t.Fatalf("TlsCompat SupportedVersions = %x; want %x", got, expected)
+		}
+		// Go decides on the order, so compare the contents only.
+		got, expected := slices.Sorted(slices.Values(hello.CipherSuites)), slices.Sorted(slices.Values(tlsCompatConfig().CipherSuites))
+		if !slices.Equal(expected, got) {
+			t.Fatalf("TlsCompat CipherSuites = %x; want %x", got, expected)
+		}
 	}
 }
