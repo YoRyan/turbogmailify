@@ -222,6 +222,27 @@ IdleFolder = "INBOX"
 }
 ```
 
+##### Imap.TlsCompat
+
+Some IMAP servers reject Turbogmailify's logins with "authentication failed" even though the credentials are correct and work in other email programs. This is known to happen with web.de. If you are affected, set this option to connect with TLS 1.2 and a fixed list of cipher suites, which these servers accept. This is optional; if omitted, Turbogmailify uses Go's default TLS settings.
+
+```toml
+[[Imap]]
+Address = "imap.web.de:993"
+TlsCompat = true
+```
+
+```json
+{
+  "Imap": [
+    {
+      "Address": "imap.web.de:993",
+      "TlsCompat": true
+    }
+  ]
+}
+```
+
 ##### Imap.NeverMarkSpam
 
 A collection of key-value pairs that maps IMAP folder names to booleans. Specifying this mapping is optional. It sets the Gmail "Never Mark Spam" flag for uploaded emails on a per-folder basis.

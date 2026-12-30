@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -138,6 +139,7 @@ type configImap struct {
 	NeverMarkSpam      map[string]bool
 	ProcessForCalendar map[string]bool
 	IdleFolder         string // folder to IDLE on; defaults to "INBOX" if empty
+	TlsCompat          bool   // use tlsCompatConfig instead of the default TLS settings
 }
 
 func (c *config) getOAuthConfig() (oa *oauth2.Config) {
@@ -395,6 +397,21 @@ type session struct {
 	importFailedUids map[string]map[imap.UID]struct{}
 }
 
+// Some IMAP servers (confirmed: imap.web.de) reject valid credentials with
+// "authentication failed" when the client connects with Go's default TLS
+// settings. The same LOGIN succeeds with TLS 1.2 and a custom list of cipher
+// suites. Both settings are necessary.
+func tlsCompatConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		MaxVersion: tls.VersionTLS12,
+		CipherSuites: []uint16{
+			tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+		},
+	}
+}
+
 func connectSession(c *configImap, f *forwardConfig, importFailedUids map[string]map[imap.UID]struct{}) (*session, error) {
 	// Make a handler and channel to receive mailbox status updates.
 	var (
@@ -409,7 +426,11 @@ func connectSession(c *configImap, f *forwardConfig, importFailedUids map[string
 	)
 
 	// Open the connection.
-	client, err := imapclient.DialTLS(c.Address, &imapclient.Options{UnilateralDataHandler: dataHandler})
+	options := &imapclient.Options{UnilateralDataHandler: dataHandler}
+	if c.TlsCompat {
+		options.TLSConfig = tlsCompatConfig()
+	}
+	client, err := imapclient.DialTLS(c.Address, options)
 	if err != nil {
 		slog.Error("Error connecting to IMAP server", "account", f.id, "err", err)
 		return nil, err
